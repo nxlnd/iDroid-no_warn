@@ -60,6 +60,21 @@ scripts/build.sh
 ```
 
 That builds the native `ikernel` for arm64 Android into `build/android/ikernel`.
+On arm64 Termux, install the local compiler tools first:
+
+```sh
+pkg update
+pkg install git clang cmake ninja ndk-sysroot
+```
+
+Then, from the iDroid checkout, run
+`sh /path/to/iDroid-no_warn/patch/build-termux.sh`. It creates a small CMake
+toolchain shim and invokes the checkout's existing `scripts/build.sh` with
+Termux Clang targeting Android API 33; the output is still
+`build/android/ikernel`. This is not Google's full SDK/NDK, and the Termux
+build path has not been validated on a device. If CMake or static linking
+fails, use the standard NDK build on Linux x86-64 instead.
+
 In this repository, **Actions → Build experimental Linux 4.14 APK → Run
 workflow** packages that binary into the no-checks APK and signs the result;
 download the workflow artifact to test it. The workflow uses an ephemeral
