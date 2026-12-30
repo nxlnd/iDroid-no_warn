@@ -56,4 +56,15 @@ git clone https://github.com/tiann/iDroid.git
 cd iDroid
 git checkout v0.14.1
 git apply /path/to/iDroid-no_warn/patch/linux-4.14-experimental.patch
+scripts/build.sh
 ```
+
+That builds the native `ikernel` for arm64 Android into `build/android/ikernel`.
+In this repository, **Actions → Build experimental Linux 4.14 APK → Run
+workflow** packages that binary into the no-checks APK and signs the result;
+download the workflow artifact to test it. The workflow uses an ephemeral
+signing key, so it cannot update an APK signed with another key.
+
+The build compiles the native runtime but does not verify compatibility on
+Linux 4.14. Boot-test the artifact on an arm64 Android 11+ device without PAC
+and inspect `files/ikernel.log`.
