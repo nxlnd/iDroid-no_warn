@@ -1,6 +1,14 @@
 --- a/smali/dev/idroid/panel/SetupActivity.smali
 +++ b/smali/dev/idroid/panel/SetupActivity.smali
-@@ -1782,10 +1782,13 @@
+@@ -1697,7 +1697,6 @@
+     move-result v6
+ 
+     .line 371
+-    and-int/2addr v5, v6
+ 
+     .line 372
+     invoke-static {}, Ldev/idroid/panel/Setup;->kernelRelease()Ljava/lang/String;
+@@ -1782,17 +1781,19 @@
      iget v7, p0, Ldev/idroid/panel/SetupActivity;->RED:I
  
      :goto_4
@@ -14,7 +22,14 @@
      .line 384
      invoke-direct {p0}, Ldev/idroid/panel/SetupActivity;->memory()Z
  
-@@ -4173,10 +4176,19 @@
+     move-result v0
+ 
+     .line 385
+-    and-int/2addr v5, v0
+ 
+     .line 388
+     invoke-static {p0}, Ldev/idroid/panel/Setup;->storageOk(Landroid/content/Context;)Z
+@@ -4173,10 +4174,19 @@
  
      .line 435
      :goto_0

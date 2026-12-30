@@ -1697,7 +1697,6 @@
     move-result v6
 
     .line 371
-    and-int/2addr v5, v6
 
     .line 372
     invoke-static {}, Ldev/idroid/panel/Setup;->kernelRelease()Ljava/lang/String;
@@ -1795,7 +1794,6 @@
     move-result v0
 
     .line 385
-    and-int/2addr v5, v0
 
     .line 388
     invoke-static {p0}, Ldev/idroid/panel/Setup;->storageOk(Landroid/content/Context;)Z
