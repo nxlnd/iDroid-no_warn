@@ -65,6 +65,11 @@ workflow** packages that binary into the no-checks APK and signs the result;
 download the workflow artifact to test it. The workflow uses an ephemeral
 signing key, so it cannot update an APK signed with another key.
 
+There is also **Actions → Build native runtime (slim runner)**. It uses
+GitHub's lower-cost `ubuntu-slim` runner and uploads only `ikernel`; its
+15-minute job limit may be too short for the NDK build. GitHub applies the
+repository's included Actions usage and billing rules to both workflows.
+
 The build compiles the native runtime but does not verify compatibility on
 Linux 4.14. Boot-test the artifact on an arm64 Android 11+ device without PAC
 and inspect `files/ikernel.log`.
