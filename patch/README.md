@@ -33,3 +33,27 @@ table, then sign the rebuilt APK with your own key.
 The original APK identifies itself as GPL-3.0; the license is included in the
 repository root. This is an unofficial modification and is not affiliated with
 the iDroid authors.
+
+## Experimental Linux 4.14 source patch
+
+`linux-4.14-experimental.patch` applies to the upstream `tiann/iDroid` source
+at tag `v0.14.1`. It adds a checked, non-destructive `mmap` address-hint
+fallback for kernels older than Linux 4.17, lowers the no-PAuth version gate
+to 4.14, updates the kernel support notes, and adds a native regression test
+for exact-address reservations and occupied-range safety.
+
+This patch does **not** remove the PAC requirement: CPUs with pointer
+authentication still need Linux 5.13 or a kernel with PAC key control
+backported. The 4.14 floor is experimental and has not been validated on an
+old-kernel device. It needs a native rebuild with the Android NDK and a boot
+test on the target device; the APK elsewhere in this repository does not
+contain this native-code change.
+
+Apply it to a clean upstream checkout:
+
+```sh
+git clone https://github.com/tiann/iDroid.git
+cd iDroid
+git checkout v0.14.1
+git apply /path/to/iDroid-no_warn/patch/linux-4.14-experimental.patch
+```

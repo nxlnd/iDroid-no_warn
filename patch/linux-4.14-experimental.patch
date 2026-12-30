@@ -1,0 +1,238 @@
+diff --git a/KNOWN-ISSUES.md b/KNOWN-ISSUES.md
+index ffe3ff6d..8abedbe6 100644
+--- a/KNOWN-ISSUES.md
++++ b/KNOWN-ISSUES.md
+@@ -110,7 +110,7 @@ no issue.
+ | Requirement | Notes |
+ | --- | --- |
+ | LSE atomics | Older cores such as Cortex-A73/A53 (the Snapdragon 685's) lack them and **will not be supported**: iOS has about a million of these instructions, and doing them in software would make it too slow (#17). |
+-| Linux 5.13 or later, or a 5.10 kernel with the PAC key-control prctl backported (e.g. Android 5.10 GKI). Linux 4.19+ where the processor has no PAuth | Only a system update from the maker can bring a newer kernel; an app cannot (#33). |
++| Linux 5.13 or later, or a 5.10 kernel with the PAC key-control prctl backported (e.g. Android 5.10 GKI). Linux 4.14+ where the processor has no PAuth (experimental before 4.17) | This lower floor is unverified on older devices; boot failures still need a system update or kernel backport (#33). |
+ | 6 GB of memory (8 GB recommended) | Devices with 4 GB or less are not supported: iOS runs ~100 processes whose unswappable kernel page tables, DMA-BUFs and GPU memory trigger Android's low-memory killer on 4 GB devices even with swap or memory expansion enabled. On 6 GB devices, turning on memory expansion if available can still help. |
+ | 50 GB of free storage | |
+ 
+diff --git a/README.md b/README.md
+index 28a5d01a..42785abe 100644
+--- a/README.md
++++ b/README.md
+@@ -117,7 +117,7 @@ The in-app setup guide checks your device automatically. See
+ | Requirement | Details |
+ | --- | --- |
+ | **Processor** | arm64 with LSE atomics |
+-| **Kernel** | Linux 4.19+ without pointer authentication. With it, Linux 5.13+ or a kernel with PAC key control backported (e.g. Android 5.10 GKI). |
++| **Kernel** | Linux 4.14+ without pointer authentication (experimental before 4.17). With it, Linux 5.13+ or a kernel with PAC key control backported (e.g. Android 5.10 GKI). |
+ | **Memory** | 6 GB RAM minimum (8 GB recommended). Devices with 4 GB or less are not supported. |
+ | **Free storage** | 50 GB free for iOS (less when using a local IPSW file), 24 to 65 GB for [the other systems](#supported-systems) |
+ | **GPU** | Android 11 or later and a supported GPU ([KNOWN-ISSUES.md](KNOWN-ISSUES.md#gpu)). Other devices are not supported: iOS starts there only once you choose CPU rendering, which is slow. |
+diff --git a/app/src/dev/idroid/panel/Setup.java b/app/src/dev/idroid/panel/Setup.java
+index 7326eacb..cc944294 100644
+--- a/app/src/dev/idroid/panel/Setup.java
++++ b/app/src/dev/idroid/panel/Setup.java
+@@ -145,16 +145,16 @@ final class Setup {
+     }
+ 
+     /**
+-     * Without PAuth, 4.19 has MAP_FIXED_NOREPLACE and ikernel can run without pidfds.
+-     * Otherwise the kernel needs PAC key control. When CPU features are unknown, use
+-     * the upstream version as the fallback if the probe fails.
++     * Without PAuth, ikernel can reserve its guest range with a checked mmap hint on older
++     * kernels; pidfds are optional. With PAuth, the kernel needs PAC key control. When CPU
++     * features are unknown, use the upstream version as the fallback if the probe fails.
+      */
+     static String kernelMinVersion(Boolean pauth) {
+-        return Boolean.FALSE.equals(pauth) ? "4.19" : "5.13";
++        return Boolean.FALSE.equals(pauth) ? "4.14" : "5.13";
+     }
+ 
+     static boolean kernelOk(Boolean pauth) {
+-        if (Boolean.FALSE.equals(pauth)) return kernelVersionOk(kernelRelease(), 4, 19);
++        if (Boolean.FALSE.equals(pauth)) return kernelVersionOk(kernelRelease(), 4, 14);
+         // 5.13+, or a kernel with the prctl backported (Android 5.10 GKI). No key is
+         // selected, so this process's key state does not change.
+         try {
+diff --git a/docs/architecture.md b/docs/architecture.md
+index c1fdd607..e754290e 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -26,7 +26,7 @@ app and links are structured, and where everything lives in the repository.
+   cache is rebased at slide 0 with thread-pointer reads rewritten. `arm64e` code runs with
+   pointer-authentication keys switched off, so signed pointers behave as plain pointers.
+   CPUs with PAuth need Linux 5.13+ or a kernel with PAC key control backported, such as
+-  Android 5.10 GKI. The minimum without PAuth is Linux 4.19. Where a processor lacks
++  Android 5.10 GKI. The experimental minimum without PAuth is Linux 4.14. Where a processor lacks
+   Armv8.3 features (RCpc, JSCVT, PAuth), authenticated branches and loads
+   are rewritten to plain forms (and `LDAPR` to `LDAR` when RCpc is absent); remaining
+   unsupported instructions trap and are handled in software by `ikernel` (`isa_compat.cpp`,
+diff --git a/docs/contracts/substrate.md b/docs/contracts/substrate.md
+index 98882de4..16e24050 100644
+--- a/docs/contracts/substrate.md
++++ b/docs/contracts/substrate.md
+@@ -30,7 +30,7 @@ Clauses are numbered so that tests and pull requests can cite them.
+ - **S3. PAuth keys can be switched off.** Where the processor has PAuth,
+   `prctl(PR_PAC_SET_ENABLED_KEYS)` must work, so that `arm64e` code's signed pointers behave
+   as plain pointers. This is Linux 5.13, or an older kernel with it backported (Android's
+-  5.10 GKI). Without PAuth the floor is Linux 4.19.
++  5.10 GKI). Without PAuth the experimental floor is Linux 4.14.
+ - **S4. Top-byte-ignore** for data addresses, as arm64 Linux enables for user space.
+ - **S5. A counter readable from user space** (`CNTVCT_EL0`) that advances with
+   `CLOCK_MONOTONIC`. Guest code reads it directly for its time base (`kernel/commpage.cpp`,
+@@ -42,7 +42,9 @@ Clauses are numbered so that tests and pull requests can cite them.
+   expects (`kernel/vm.h`): from 4 GiB (`kGuestLo`) to 96 GiB, or 192 GiB for a Mac guest
+   (`guest_hi()`), with the shared cache at `0x180000000` and the commpages just below
+   `0x1000000000`. The substrate must allow `MAP_FIXED` mappings throughout that range,
+-  so a 39-bit user address space or larger.
++  so a 39-bit user address space or larger. On Linux before 4.17,
++  `MAP_FIXED_NOREPLACE` is unavailable; `ikernel` falls back to a non-destructive address
++  hint and accepts it only if the kernel returns the exact requested range.
+ - **S7. Page size 4 KiB or 16 KiB.** Guest pages are 16 KiB. `ikernel` handles a host with
+   4 KiB pages.
+ 
+@@ -111,7 +113,7 @@ Clauses are numbered so that tests and pull requests can cite them.
+ | --- | --- |
+ | Android kernel, app process | The product. Android's app seccomp filter and SELinux apply; binaries run only from `lib/arm64/` (or `files/dev/` under `run-as`). |
+ | Android kernel, adb shell | Development boots (`IDROID_TARGET=shell`). |
+-| Native arm64 Linux | `IDROID_TARGET=local`. Linux 5.13 or later with PAuth, 4.19 without. |
++| Native arm64 Linux | `IDROID_TARGET=local`. Linux 5.13 or later with PAuth, 4.14 without (experimental). |
+ | Docker on arm64 Linux or an Apple Silicon Mac | S10: `seccomp=unconfined`. |
+ | Linux in a microVM (libkrun on Apple's Hypervisor framework) | [carryseed](https://github.com/everettjf/carryseed). `ikernel` runs unchanged in the VM. S13 is met with the root on a disk image. Host links cross the boundary over vsock. |
+ | unkernel + kwemu (WebAssembly) | Experimental, branch `browser-unkernel`. Built against musl. S2 to S5 are the emulator's to meet; S13 needs the root as a block device. |
+diff --git a/docs/development.md b/docs/development.md
+index 84709790..7527dd39 100644
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -49,8 +49,8 @@ Two locations on a device can hold the firmware, selected via `IDROID_TARGET`
+ - **`app`:** the Android app's own data directory (`/data/user/0/dev.idroid.panel/files`),
+   accessed as the app's user via `run-as dev.idroid.panel`.
+ 
+-- **`local`:** this arm64 Linux machine (5.13 or later with PAuth, 4.19 or later
+-  without PAuth), with no device and no `adb`. `ikernel` is a static binary that
++- **`local`:** this arm64 Linux machine (5.13 or later with PAuth, 4.14 or later
++  without PAuth; the pre-4.17 fallback is experimental), with no device and no `adb`. `ikernel` is a static binary that
+   needs only the Linux kernel, so the Android build (`build/android/ikernel`) runs there as
+   it is. The firmware lives in `work/local/root` (or `$IDROID_LOCAL_DIR/root`). See
+   [Running without a device](#running-without-a-device-idroid_targetlocal).
+diff --git a/kernel/mmap_reserve.h b/kernel/mmap_reserve.h
+new file mode 100644
+index 00000000..f3d6402a
+--- /dev/null
++++ b/kernel/mmap_reserve.h
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#pragma once
++
++#include <cerrno>
++#include <sys/mman.h>
++
++namespace idroid::vm {
++
++// MAP_FIXED_NOREPLACE was added in Linux 4.17. Older kernels ignore the flag
++// and treat addr as a hint; accept that only when mmap returns the exact range.
++inline void* mmap_noreplace(void* addr, size_t len, int prot, int flags, int fd, off_t offset,
++                            bool try_fixed_noreplace = true) {
++  if (try_fixed_noreplace) {
++    void* r = mmap(addr, len, prot, flags | MAP_FIXED_NOREPLACE, fd, offset);
++    if (r == addr) return r;
++    int error = errno;
++    if (r != MAP_FAILED) {
++      if (munmap(r, len) != 0) return MAP_FAILED;
++      error = EEXIST;
++    }
++    if (error != EINVAL && error != EEXIST) {
++      errno = error;
++      return MAP_FAILED;
++    }
++  }
++
++  void* r = mmap(addr, len, prot, flags, fd, offset);
++  if (r == addr) return r;
++  int error = errno;
++  if (r != MAP_FAILED) {
++    if (munmap(r, len) != 0) return MAP_FAILED;
++    error = EEXIST;
++  }
++  errno = error;
++  return MAP_FAILED;
++}
++
++}  // namespace idroid::vm
+diff --git a/kernel/vm.cpp b/kernel/vm.cpp
+index 0e0ccb67..893e348a 100644
+--- a/kernel/vm.cpp
++++ b/kernel/vm.cpp
+@@ -23,6 +23,7 @@
+ #include "log.h"
+ #include "maps_reader.h"
+ #include "memobj.h"
++#include "mmap_reserve.h"
+ #include "shm.h"
+ #include "signals.h"
+ 
+@@ -219,13 +220,13 @@ void reserve_all() {
+   if (identity::mac()) {
+     for (uint64_t hi : {kGuestHiMac, kGuestHiMacFallback, kGuestHiMacLegacy}) {
+       g_guest_hi = hi;
+-      r = mmap(reinterpret_cast<void*>(kGuestLo), g_guest_hi - kGuestLo, PROT_NONE,
+-               MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
++      r = mmap_noreplace(reinterpret_cast<void*>(kGuestLo), g_guest_hi - kGuestLo, PROT_NONE,
++                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+       if (r == reinterpret_cast<void*>(kGuestLo)) break;
+     }
+   } else {
+-    r = mmap(reinterpret_cast<void*>(kGuestLo), g_guest_hi - kGuestLo, PROT_NONE,
+-             MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
++    r = mmap_noreplace(reinterpret_cast<void*>(kGuestLo), g_guest_hi - kGuestLo, PROT_NONE,
++                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+   }
+   if (r != reinterpret_cast<void*>(kGuestLo))
+     fatal("cannot reserve the guest range %#llx..%#llx: %s", (unsigned long long)kGuestLo,
+diff --git a/tests/host/vmfixedclaimtest.cpp b/tests/host/vmfixedclaimtest.cpp
+index ae22c816..34eabc27 100644
+--- a/tests/host/vmfixedclaimtest.cpp
++++ b/tests/host/vmfixedclaimtest.cpp
+@@ -26,6 +26,7 @@
+ #include "../../kernel/identity.h"
+ #include "../../kernel/log.h"
+ #include "../../kernel/memobj.h"
++#include "../../kernel/mmap_reserve.h"
+ #include "../../kernel/signals.h"
+ #include "../../kernel/vm.h"
+ 
+@@ -140,6 +141,29 @@ static void check(bool ok, const char* what) {
+   if (!ok) ++failures;
+ }
+ 
++static void test_legacy_mmap_reservation() {
++  constexpr size_t len = 2 * vm::kPage;
++  const int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
++  void* target = reinterpret_cast<void*>(vm::kGuestHiMax + 0x1000000ull);
++
++  void* r = vm::mmap_noreplace(target, len, PROT_READ | PROT_WRITE, flags, -1, 0, false);
++  check(r == target, "legacy mmap hint reserves the exact free range");
++  if (r != target) return;
++  *static_cast<uint64_t*>(r) = 0x51a7;
++  munmap(r, len);
++
++  void* held = vm::mmap_noreplace(target, len, PROT_READ | PROT_WRITE, flags, -1, 0);
++  check(held == target, "legacy reservation conflict test maps its sentinel");
++  if (held != target) return;
++  *static_cast<uint64_t*>(held) = 0x51a7;
++
++  r = vm::mmap_noreplace(target, len, PROT_NONE, flags, -1, 0, false);
++  check(r == MAP_FAILED, "legacy mmap hint rejects an occupied range");
++  check(*static_cast<uint64_t*>(held) == 0x51a7,
++        "legacy mmap hint does not replace the existing mapping");
++  munmap(held, len);
++}
++
+ static void test_claim_if_free_unit() {
+   uint64_t base = vm::allocate(3 * vm::kPage, vm::kAllocHint);
+   check(base != 0, "allocate 3-page test range");
+@@ -466,6 +490,7 @@ static void test_reclaim_fault_safety() {
+ int main() {
+   setvbuf(stdout, nullptr, _IONBF, 0);
+   vm::reserve_all();
++  test_legacy_mmap_reservation();
+   test_reclaim_fault_safety();
+   test_exec_reservations();
+   test_claim_if_free_unit();
